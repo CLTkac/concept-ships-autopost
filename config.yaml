@@ -58,7 +58,7 @@ story_kit: false
 # Turn on after the Instagram professional account is connected to the
 # Facebook Page and the token has the Instagram permissions (see SETUP.md).
 instagram:
-  enabled: false
+  enabled: true
   post_story: true
   max_images_per_post: 4       # carousel of up to 10
   # Instagram doesn't make links in captions clickable, so no URL here.
