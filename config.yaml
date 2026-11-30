@@ -48,7 +48,7 @@ hashtags:
 # Also post each image to the Facebook Page's Story (a vertical 9:16 version).
 # Meta's Stories API posts the picture only: no link sticker and no tap-through
 # to the feed post.
-post_story: false
+post_story: true
 
 # Save each Story image (downloadable from each GitHub Actions run), for
 # example to add link stickers by hand in Meta Business Suite.
@@ -58,7 +58,7 @@ story_kit: false
 # Turn on after the Instagram professional account is connected to the
 # Facebook Page and the token has the Instagram permissions (see SETUP.md).
 instagram:
-  enabled: true
+  enabled: false
   post_story: true
   max_images_per_post: 4       # carousel of up to 10
   # Instagram doesn't make links in captions clickable, so no URL here.
