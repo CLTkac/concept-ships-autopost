@@ -47,6 +47,9 @@ hashtags:
 # to the feed post.
 post_story: true
 
+# Stories get one image each, up to this many per post.
+max_story_images: 4
+
 # Save each Story image (downloadable from each GitHub Actions run), for
 # example to add link stickers by hand in Meta Business Suite.
 story_kit: false

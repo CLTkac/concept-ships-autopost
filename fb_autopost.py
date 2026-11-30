@@ -485,11 +485,14 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
     if not jpegs:
         raise RuntimeError("no usable images")
 
-    card = story_card(pil_imgs[0])
+    n_story = max(1, int(cfg.get("max_story_images", 4)))
+    cards = [story_card(im) for im in pil_imgs[:n_story]]
+    card = cards[0]
     slug = post["path"].strip("/").replace("/", "_").removesuffix(".html")
     if cfg.get("story_kit", False):
         kit_dir.mkdir(parents=True, exist_ok=True)
-        (kit_dir / f"{slug}_story.jpg").write_bytes(card)
+        for i, c in enumerate(cards, 1):
+            (kit_dir / f"{slug}_story_{i}.jpg").write_bytes(c)
 
     ig_on = bool(cfg.get("instagram", {}).get("enabled", False))
     ig_caption = build_caption(cfg, post, include_link=False, platform="instagram") if ig_on else None
@@ -505,7 +508,8 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
         prev.mkdir(parents=True, exist_ok=True)
         for i, b in enumerate(jpegs, 1):
             (prev / f"{slug}_{i}.jpg").write_bytes(b)
-        (prev / f"{slug}_story.jpg").write_bytes(card)
+        for i, c in enumerate(cards, 1):
+            (prev / f"{slug}_story_{i}.jpg").write_bytes(c)
         (prev / f"{slug}_caption.txt").write_text(caption, encoding="utf-8")
         if ig_on:
             for i, b in enumerate(ig_jpegs, 1):
@@ -539,13 +543,17 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
 
     # ---- Facebook Story (the API publishes the image only; no link or tap-through)
     if cfg.get("post_story", True):
-        try:
-            sres = fb.post_photo_story(card)
-            result["story_id"] = sres.get("post_id") or sres.get("id")
-            log(f"  Facebook Story: {result['story_id']}")
-        except FacebookError as e:
-            result["story_error"] = str(e)[:300]
-            log(f"  Facebook Story failed (feed post is fine): {e}")
+        ids = []
+        for i, c in enumerate(cards, 1):
+            try:
+                sres = fb.post_photo_story(c)
+                ids.append(sres.get("post_id") or sres.get("id"))
+                log(f"  Facebook Story {i} of {len(cards)}: {ids[-1]}")
+            except FacebookError as e:
+                result["story_error"] = str(e)[:300]
+                log(f"  Facebook Story {i} failed (feed post is fine): {e}")
+                break
+        result["story_ids"] = ids
 
     # ---- Instagram feed post + Story
     if ig_on:
@@ -557,9 +565,11 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
             result["ig_post_id"] = r.get("id")
             log(f"  Instagram post: {result['ig_post_id']}")
             if cfg.get("instagram", {}).get("post_story", True):
-                r = fb.ig_story(ig[0], fb.host_image(card))
-                result["ig_story_id"] = r.get("id")
-                log(f"  Instagram Story: {result['ig_story_id']}")
+                result["ig_story_ids"] = []
+                for i, c in enumerate(cards, 1):
+                    r = fb.ig_story(ig[0], fb.host_image(c))
+                    result["ig_story_ids"].append(r.get("id"))
+                    log(f"  Instagram Story {i} of {len(cards)}: {r.get('id')}")
         except FacebookError as e:
             result["ig_error"] = str(e)[:300]
             log(f"  INSTAGRAM ERROR (Facebook post is fine): {e}")
