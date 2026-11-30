@@ -33,6 +33,7 @@ from pathlib import Path
 
 import requests
 import yaml
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageFilter, ImageOps
 
 HERE = Path(__file__).resolve().parent
@@ -225,7 +226,48 @@ def choose_posts(cfg, index, state, count):
         rnd.shuffle(pool)
     else:  # newest
         pool.sort(key=lambda p: p["date"], reverse=True)
-    return pool, count
+    return apply_themed_days(cfg, pool, state), count
+
+
+def local_now(cfg):
+    fake = os.environ.get("AUTOPOST_TODAY")  # for testing: YYYY-MM-DD
+    tz = ZoneInfo(cfg.get("timezone", "America/Denver"))
+    if fake:
+        return dt.datetime.fromisoformat(fake).replace(hour=12, tzinfo=tz)
+    return dt.datetime.now(tz)
+
+
+def apply_themed_days(cfg, pool, state):
+    """Posts like "STAR WARS Saturday" only go out on their day. On that day the
+    first run(s) post them first, up to per_day; every other day they're held back."""
+    themes = cfg.get("themed_days") or []
+    if not themes:
+        return pool
+    now = local_now(cfg)
+    tz = now.tzinfo
+
+    def theme_of(title):
+        for t in themes:
+            if t["title_contains"].lower() in title.lower():
+                return t
+        return None
+
+    def posted_today(t):
+        n = 0
+        for r in state.get("posted", []):
+            if theme_of(r.get("title", "")) is t and r.get("posted_at"):
+                when = dt.datetime.fromisoformat(r["posted_at"]).astimezone(tz)
+                n += when.date() == now.date()
+        return n
+
+    first = []
+    for t in themes:
+        if t["day"].strip().lower() == now.strftime("%A").lower():
+            left = int(t.get("per_day", 1)) - posted_today(t)
+            if left > 0:
+                first += [p for p in pool if theme_of(p["title"]) is t][:left]
+    rest = [p for p in pool if theme_of(p["title"]) is None]
+    return first + rest
 
 
 # ---------------------------------------------------------------- captions

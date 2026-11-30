@@ -69,6 +69,17 @@ instagram:
 
     {hashtags}
 
+# Themed posts that only go out on their day (Denver time). On that day the
+# first scheduled run posts one of them; the rest of the week they wait.
+timezone: America/Denver
+themed_days:
+  - title_contains: "STAR WARS Saturday"
+    day: Saturday
+    per_day: 1
+  - title_contains: "MANCHU Monday"
+    day: Monday
+    per_day: 1
+
 # Posts whose title contains any of these words are skipped. Add words here,
 # e.g. - giveaway
 skip_title_contains: []
