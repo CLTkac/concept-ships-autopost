@@ -398,7 +398,9 @@ def ig_fit(img, ratio):
 # ---------------------------------------------------------------- Facebook
 
 class FacebookError(RuntimeError):
-    pass
+    def __init__(self, msg, code=None):
+        super().__init__(msg)
+        self.code = code
 
 
 class Facebook:
@@ -422,11 +424,11 @@ class Facebook:
             body = {"raw": r.text[:500]}
         if r.status_code != 200 or "error" in body:
             err = body.get("error", body)
+            code = err.get("code") if isinstance(err, dict) else None
             raise FacebookError(
                 f"{method} {path} failed (HTTP {r.status_code}): "
                 f"{err.get('message', err) if isinstance(err, dict) else err} "
-                f"[code {err.get('code') if isinstance(err, dict) else '?'}]"
-            )
+                f"[code {code if code is not None else '?'}]", code)
         return body
 
     def check(self):
@@ -479,6 +481,22 @@ class Facebook:
             time.sleep(3)
         raise FacebookError("Instagram media still processing after a minute")
 
+    def _ig_publish_container(self, ig_id, creation_id):
+        """Instagram sometimes answers 'resource does not exist' (code 24) or 'not ready'
+        (9007) for a container that is fine a moment later. Meta's advice: try again
+        within 30 seconds to 2 minutes."""
+        for attempt in range(4):
+            try:
+                return self._call("POST", f"{ig_id}/media_publish", {"creation_id": creation_id})
+            except FacebookError as e:
+                if e.code not in (24, 9007) or attempt == 3:
+                    raise
+                wait = self.retry_wait * (attempt + 1)
+                log(f"    Instagram not ready yet (code {e.code}); trying again in {wait}s")
+                time.sleep(wait)
+
+    retry_wait = 30
+
     def ig_publish(self, ig_id, image_urls, caption):
         if len(image_urls) == 1:
             c = self._call("POST", f"{ig_id}/media", {"image_url": image_urls[0], "caption": caption})
@@ -490,12 +508,12 @@ class Facebook:
             c = self._call("POST", f"{ig_id}/media",
                            {"media_type": "CAROUSEL", "children": ",".join(kids), "caption": caption})
         self._ig_wait(c["id"])
-        return self._call("POST", f"{ig_id}/media_publish", {"creation_id": c["id"]})
+        return self._ig_publish_container(ig_id, c["id"])
 
     def ig_story(self, ig_id, image_url):
         c = self._call("POST", f"{ig_id}/media", {"image_url": image_url, "media_type": "STORIES"})
         self._ig_wait(c["id"])
-        return self._call("POST", f"{ig_id}/media_publish", {"creation_id": c["id"]})
+        return self._ig_publish_container(ig_id, c["id"])
 
 
 # ---------------------------------------------------------------- main flow
@@ -608,10 +626,16 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
             log(f"  Instagram post: {result['ig_post_id']}")
             if cfg.get("instagram", {}).get("post_story", True):
                 result["ig_story_ids"] = []
+                gap = int(cfg.get("instagram", {}).get("seconds_between_stories", 15))
                 for i, c in enumerate(cards, 1):
-                    r = fb.ig_story(ig[0], fb.host_image(c))
-                    result["ig_story_ids"].append(r.get("id"))
-                    log(f"  Instagram Story {i} of {len(cards)}: {r.get('id')}")
+                    time.sleep(gap)
+                    try:
+                        r = fb.ig_story(ig[0], fb.host_image(c))
+                        result["ig_story_ids"].append(r.get("id"))
+                        log(f"  Instagram Story {i} of {len(cards)}: {r.get('id')}")
+                    except FacebookError as e:
+                        result["ig_story_warning"] = str(e)[:300]
+                        log(f"  Instagram Story {i} skipped (everything else is fine): {e}")
         except FacebookError as e:
             result["ig_error"] = str(e)[:300]
             log(f"  INSTAGRAM ERROR (Facebook post is fine): {e}")
