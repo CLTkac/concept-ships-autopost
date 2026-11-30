@@ -1,0 +1,92 @@
+# Concept Ships autoposter settings. Edit this file on GitHub (pencil icon) to change them.
+
+site: https://www.conceptships.org
+
+# Set to true to stop posting without deleting anything.
+paused: false
+
+# Posts per scheduled run. The schedule (in .github/workflows/autopost.yml)
+# runs 3 times a day, so 1 here = 3 posts a day.
+posts_per_run: 1
+
+# Which posts go first: newest (2021 back to 2007), oldest (2007 forward), or random.
+order: newest
+
+# Up to this many images from each post go into one Facebook post (max 10).
+max_images_per_post: 4
+
+# Igor's text is trimmed to about this many characters.
+max_story_chars: 600
+
+# The Facebook caption. Placeholders: {title} {story} {artist} {month_year}
+# {year} {hashtags} {link_line}. A line whose placeholders are all empty is
+# left out automatically. Don't type web addresses into the template itself;
+# the website link goes in through {link_line} only.
+caption_template: |
+  {title}
+
+  {story}
+
+  Originally shared by Igor on Concept Ships, {month_year}.
+  {link_line}
+
+  {hashtags}
+
+# Put a link to the matching website post in each Facebook caption.
+# Facebook limits many Pages to links in 2 posts or comments a month. If
+# Facebook refuses a post because of its link, the script reposts it without
+# the link and stops adding links until the next month starts.
+link_in_caption: true
+link_line: "See the full post: {url}"
+
+hashtags:
+  - "#conceptart"
+  - "#spaceship"
+  - "#scifiart"
+  - "#conceptships"
+
+# Also post each image to the Facebook Page's Story (a vertical 9:16 version).
+# Meta's Stories API posts the picture only: no link sticker and no tap-through
+# to the feed post.
+post_story: true
+
+# Save each Story image (downloadable from each GitHub Actions run), for
+# example to add link stickers by hand in Meta Business Suite.
+story_kit: false
+
+# ---- Instagram
+# Turn on after the Instagram professional account is connected to the
+# Facebook Page and the token has the Instagram permissions (see SETUP.md).
+instagram:
+  enabled: false
+  post_story: true
+  max_images_per_post: 4       # carousel of up to 10
+  # Instagram doesn't make links in captions clickable, so no URL here.
+  caption_template: |
+    {title}
+
+    {story}
+
+    Originally shared by Igor on Concept Ships, {month_year}.
+    Full archive: link in bio.
+
+    {hashtags}
+
+# Posts whose title contains any of these words are skipped. Add words here,
+# e.g. - giveaway
+skip_title_contains: []
+
+# Specific posts to skip (not artwork, or seasonal greetings that would look
+# odd out of season). Delete a line to let that post go out.
+skip_paths:
+  - /2013/12/happy-holidays-from-concept-ships.html   # Happy Holidays from Concept Ships!
+  - /2013/02/two-stage-mouse-over-button-question.html   # Two stage mouse over button question
+  - /2013/01/concept-ships-hoodies.html   # Concept Ships Hoodies
+  - /2012/01/sorry-ive-been-away-for-minute.html   # Sorry I've been away for a minute!
+  - /2010/12/happy-holidays-from-conceptships.html   # Happy Holidays from CONCEPTSHIPS!
+  - /2009/12/merry-christmas-from-concept-ships.html   # Merry Christmas and happy holidays from Concept Ships!
+  - /2008/12/happy-new-year.html   # Happy New Year!
+  - /2008/12/merry-christmas.html   # Merry Christmas!
+
+seconds_between_posts: 60
+graph_api_version: v25.0
