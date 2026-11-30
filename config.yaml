@@ -61,9 +61,14 @@ instagram:
   enabled: true
   post_story: true
   max_images_per_post: 4       # carousel of up to 10
+  # Tag the artist (from artists.csv) on the first image and @mention them in
+  # the caption. Artists without a handle in artists.csv just aren't tagged.
+  tag_artists: true
   # Instagram doesn't make links in captions clickable, so no URL here.
   caption_template: |
     {title}
+
+    Art by {artist_tags}
 
     See the full post: link in bio.
 

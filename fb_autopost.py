@@ -20,6 +20,7 @@ Secrets come from environment variables (set as GitHub Actions secrets):
 """
 
 import argparse
+import csv
 import datetime as dt
 import html
 import io
@@ -39,6 +40,7 @@ from PIL import Image, ImageFilter, ImageOps
 HERE = Path(__file__).resolve().parent
 CONFIG_PATH = HERE / "config.yaml"
 STATE_PATH = HERE / "state" / "posted.json"
+ARTISTS_PATH = HERE / "artists.csv"  # artist page -> Instagram handle
 OUT_DIR = HERE / "out"  # dry-run previews and the daily Story kit
 
 USER_AGENT = "ConceptShipsAutoposter/1.0 (+https://www.conceptships.org/)"
@@ -191,13 +193,42 @@ def parse_post(session, site, post):
     # artist links (ArtStation etc.) are not put in the caption; kept for the Story kit
     artist_links = re.findall(r'<a\s[^>]*href="(https?://(?:www\.)?artstation\.com/[^"]+)"', body)
 
+    a = re.search(r"<article\b.*?</article>", page, re.S)
+    article = a.group(0) if a else body
+    slugs = []
+    for sl in re.findall(r'href="/artists/([^"/]+)\.html"', article):
+        if sl not in slugs:
+            slugs.append(sl)
+
     return {
         **post,
         "url": site + post["path"],
         "images": images,
         "story": story,
         "artist_links": artist_links,
+        "artist_pages": slugs,
     }
+
+
+def load_artist_handles():
+    """artists.csv columns: artist_page, name, instagram, source. Blank instagram = no tag."""
+    handles = {}
+    if ARTISTS_PATH.exists():
+        with open(ARTISTS_PATH, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                h = (row.get("instagram") or "").strip().lstrip("@")
+                if h and row.get("artist_page"):
+                    handles[row["artist_page"].strip()] = h
+    return handles
+
+
+def instagram_tags(post, handles, limit=5):
+    tags = []
+    for sl in post.get("artist_pages", []):
+        h = handles.get(sl)
+        if h and h not in tags:
+            tags.append(h)
+    return tags[:limit]
 
 
 def artist_from_title(title):
@@ -273,6 +304,7 @@ def apply_themed_days(cfg, pool, state):
 # ---------------------------------------------------------------- captions
 
 LINK_TOKEN = "\u0000LINK\u0000"
+TAGS_TOKEN = "\u0000TAGS\u0000"
 
 
 def build_caption(cfg, post, include_link=False, platform="facebook"):
@@ -294,6 +326,7 @@ def build_caption(cfg, post, include_link=False, platform="facebook"):
         "year": date.year,
         "hashtags": " ".join(cfg.get("hashtags", [])[:30]),
         "link_line": LINK_TOKEN if include_link else "",
+        "artist_tags": TAGS_TOKEN if post.get("ig_tags") else "",
     }
     if platform == "instagram":
         template = cfg.get("instagram", {}).get("caption_template") or cfg["caption_template"]
@@ -310,6 +343,7 @@ def build_caption(cfg, post, include_link=False, platform="facebook"):
     caption = re.sub(r"\n{3,}", "\n\n", caption).strip()
     # strip any typed web addresses, then put the one intended link back in
     caption = strip_links_keep_lines(caption)
+    caption = caption.replace(TAGS_TOKEN, " ".join("@" + h for h in post.get("ig_tags", [])))
     if include_link:
         caption = caption.replace(LINK_TOKEN, cfg.get("link_line", "Full post: {url}").format(url=post["url"]))
     if platform == "instagram":
@@ -497,12 +531,23 @@ class Facebook:
 
     retry_wait = 30
 
-    def ig_publish(self, ig_id, image_urls, caption):
+    def ig_publish(self, ig_id, image_urls, caption, tags=None):
+        """tags: Instagram usernames to tag on the first image."""
+        tag_json = json.dumps([{"username": h, "x": 0.5, "y": 0.5} for h in (tags or [])])
+
+        def container(data, tagged):
+            if tagged and tags:
+                try:
+                    return self._call("POST", f"{ig_id}/media", {**data, "user_tags": tag_json})
+                except FacebookError as e:
+                    log(f"    Instagram wouldn't accept the artist tag ({e}); posting without the photo tag")
+            return self._call("POST", f"{ig_id}/media", data)
+
         if len(image_urls) == 1:
-            c = self._call("POST", f"{ig_id}/media", {"image_url": image_urls[0], "caption": caption})
+            c = container({"image_url": image_urls[0], "caption": caption}, True)
         else:
-            kids = [self._call("POST", f"{ig_id}/media", {"image_url": u, "is_carousel_item": "true"})["id"]
-                    for u in image_urls]
+            kids = [container({"image_url": u, "is_carousel_item": "true"}, i == 0)["id"]
+                    for i, u in enumerate(image_urls)]
             for k in kids:
                 self._ig_wait(k)
             c = self._call("POST", f"{ig_id}/media",
@@ -555,6 +600,8 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
             (kit_dir / f"{slug}_story_{i}.jpg").write_bytes(c)
 
     ig_on = bool(cfg.get("instagram", {}).get("enabled", False))
+    if ig_on and cfg.get("instagram", {}).get("tag_artists", True):
+        post["ig_tags"] = instagram_tags(post, load_artist_handles())
     ig_caption = build_caption(cfg, post, include_link=False, platform="instagram") if ig_on else None
     ig_max = max(1, min(int(cfg.get("instagram", {}).get("max_images_per_post", 4)), 10))
     ratio = clamp_ratio(*pil_imgs[0].size)
@@ -621,9 +668,10 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
             if not ig:
                 raise FacebookError("Instagram is enabled in config.yaml but no account was found")
             urls = [fb.host_image(b) for b in ig_jpegs]
-            r = fb.ig_publish(ig[0], urls, ig_caption)
+            r = fb.ig_publish(ig[0], urls, ig_caption, post.get("ig_tags"))
             result["ig_post_id"] = r.get("id")
-            log(f"  Instagram post: {result['ig_post_id']}")
+            tagged = ", ".join("@" + h for h in post.get("ig_tags", [])) or "no artist handle on file"
+            log(f"  Instagram post: {result['ig_post_id']} (tagged: {tagged})")
             if cfg.get("instagram", {}).get("post_story", True):
                 result["ig_story_ids"] = []
                 gap = int(cfg.get("instagram", {}).get("seconds_between_stories", 15))
