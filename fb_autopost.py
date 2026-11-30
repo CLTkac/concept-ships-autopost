@@ -88,9 +88,41 @@ def http_get(session, url, **kw):
 
 # ---------------------------------------------------------------- site data
 
+BROWSER_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    "Accept": "application/json,text/html;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
+def describe_response(r):
+    body = r.content[:400].decode("utf-8", errors="replace").replace("\n", " ")
+    keep = ("content-type", "server", "content-length", "location", "set-cookie", "x-")
+    hdrs = {k: v for k, v in r.headers.items() if k.lower().startswith(keep)}
+    return f"HTTP {r.status_code} from {r.url}\n  headers: {hdrs}\n  first bytes: {body}"
+
+
 def fetch_index(session, site):
     """search.json rows: [title, path, 'YYYY-MM-DD', thumbnail, searchable text]."""
-    rows = http_get(session, site + "/search.json").json()
+    url = site + "/search.json"
+    r = http_get(session, url)
+    try:
+        rows = r.json()
+    except ValueError:
+        log("The website did not send the post list. What it sent instead:")
+        log("  " + describe_response(r))
+        log("Retrying once with ordinary browser headers...")
+        session.headers.update(BROWSER_HEADERS)
+        r = http_get(session, url)
+        try:
+            rows = r.json()
+            log("  That worked.")
+        except ValueError:
+            log("  Still blocked: " + describe_response(r))
+            raise RuntimeError(
+                "conceptships.org is refusing requests from GitHub's servers (see above). "
+                "The website's host or firewall needs to allow them.") from None
     posts = []
     for row in rows:
         title, path, date = row[0], row[1], row[2]
