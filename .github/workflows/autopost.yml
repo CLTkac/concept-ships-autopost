@@ -1,0 +1,78 @@
+name: Concept Ships autopost
+
+on:
+  schedule:
+    # Times are UTC. 15:07 / 19:07 / 23:07 UTC = 8:07 am, 12:07 pm, 4:07 pm in Denver
+    # during winter (MST), one hour later during summer (MDT).
+    # GitHub may start scheduled runs a few minutes late.
+    - cron: "7 15 * * *"
+    - cron: "7 19 * * *"
+    - cron: "7 23 * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "What to do"
+        type: choice
+        options: [dry-run, check-token, post]
+        default: dry-run
+      count:
+        description: "How many posts (blank = posts_per_run from config.yaml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autopost
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Run autoposter
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+        run: |
+          MODE="${{ github.event_name == 'schedule' && 'post' || inputs.mode }}"
+          ARGS=""
+          if [ -n "${{ inputs.count }}" ]; then ARGS="--count ${{ inputs.count }}"; fi
+          case "$MODE" in
+            dry-run)     python fb_autopost.py --dry-run $ARGS ;;
+            check-token) python fb_autopost.py --check ;;
+            post)        python fb_autopost.py $ARGS ;;
+          esac
+
+      - name: Save posting history
+        if: always()
+        run: |
+          git config user.name "concept-ships-bot"
+          git config user.email "concept-ships-bot@users.noreply.github.com"
+          git add state/posted.json
+          if git diff --cached --quiet; then
+            echo "No changes to posting history."
+          else
+            git commit -m "Update posting history"
+            git push
+          fi
+
+      - name: Upload Story kit and previews
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: story-kit-${{ github.run_number }}
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 14
