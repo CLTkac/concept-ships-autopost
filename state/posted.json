@@ -14,6 +14,24 @@
       "post_id": "1387062597833291_122096200323571733",
       "link": true,
       "story_id": "2259626674600627"
+    },
+    {
+      "path": "/2021/07/endeavor-ship-concept-by-till-freitag.html",
+      "title": "ENDEAVOR ship concept by Till Freitag",
+      "posted_at": "2026-11-30T06:46:13+00:00",
+      "post_id": "1387062597833291_122096226357571733",
+      "link": true,
+      "story_ids": [
+        "1465967831658187",
+        "2059734478075904",
+        "2184253042128647",
+        "2278113896096580"
+      ],
+      "ig_post_id": "17978328276173521",
+      "ig_story_ids": [
+        "18133563658894832"
+      ],
+      "ig_error": "POST 17841462083331734/media_publish failed (HTTP 400): The requested resource does not exist [code 24]"
     }
   ]
 }
