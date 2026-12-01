@@ -32,6 +32,20 @@
         "18133563658894832"
       ],
       "ig_error": "POST 17841462083331734/media_publish failed (HTTP 400): The requested resource does not exist [code 24]"
+    },
+    {
+      "path": "/2019/02/manchu-monday.html",
+      "title": "MANCHU Monday",
+      "posted_at": "2026-12-01T05:41:45+00:00",
+      "post_id": "1387062597833291_122096771601571733",
+      "link": true,
+      "story_ids": [
+        "1497849309136476"
+      ],
+      "ig_post_id": "18096304055203742",
+      "ig_story_ids": [
+        "18142543870711621"
+      ]
     }
   ]
 }
