@@ -472,6 +472,18 @@
         "1188460507026017"
       ],
       "ig_error": "POST 17841462083331734/media_publish failed (HTTP 403): Application request limit reached [code 4, subcode 2207051] | action is blocked | We restrict certain activity to protect our community. Tell us if you think we made a mistake."
+    },
+    {
+      "path": "/2018/12/christmas-cargo-rocket-by-mpc.html",
+      "title": "Christmas cargo rocket by MPC",
+      "posted_at": "2026-12-10T11:14:35+00:00",
+      "post_id": "1387062597833291_122105501619571733",
+      "link": true,
+      "story_ids": [
+        "2230687661158481",
+        "2781129925622090",
+        "2648720128974791"
+      ]
     }
   ],
   "ig_paused_until": "2026-12-11T08:15:30+00:00"
