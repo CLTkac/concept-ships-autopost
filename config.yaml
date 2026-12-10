@@ -60,6 +60,11 @@ story_kit: false
 instagram:
   enabled: true
   post_story: true
+  # Instagram Stories per post. Kept low: a brand-new account publishing many
+  # Stories through the API got blocked ("Application request limit reached").
+  max_story_images: 1
+  # If Instagram returns a limit/spam error, skip Instagram for this long.
+  pause_hours_after_limit: 24
   max_images_per_post: 4       # carousel of up to 10
   # Tag the artist (from artists.csv) on the first image and @mention them in
   # the caption. Artists without a handle in artists.csv just aren't tagged.

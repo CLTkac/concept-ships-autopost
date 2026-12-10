@@ -459,10 +459,17 @@ class Facebook:
         if r.status_code != 200 or "error" in body:
             err = body.get("error", body)
             code = err.get("code") if isinstance(err, dict) else None
+            sub = err.get("error_subcode") if isinstance(err, dict) else None
+            extra = ""
+            if isinstance(err, dict):
+                for k in ("error_user_title", "error_user_msg"):
+                    if err.get(k):
+                        extra += f" | {err[k]}"
             raise FacebookError(
                 f"{method} {path} failed (HTTP {r.status_code}): "
                 f"{err.get('message', err) if isinstance(err, dict) else err} "
-                f"[code {code if code is not None else '?'}]", code)
+                f"[code {code if code is not None else '?'}"
+                f"{', subcode ' + str(sub) if sub else ''}]{extra}", code)
         return body
 
     def check(self):
@@ -675,18 +682,25 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
             if cfg.get("instagram", {}).get("post_story", True):
                 result["ig_story_ids"] = []
                 gap = int(cfg.get("instagram", {}).get("seconds_between_stories", 15))
-                for i, c in enumerate(cards, 1):
+                ig_cards = cards[:max(1, int(cfg.get("instagram", {}).get("max_story_images", 1)))]
+                for i, c in enumerate(ig_cards, 1):
                     time.sleep(gap)
                     try:
                         r = fb.ig_story(ig[0], fb.host_image(c))
                         result["ig_story_ids"].append(r.get("id"))
-                        log(f"  Instagram Story {i} of {len(cards)}: {r.get('id')}")
+                        log(f"  Instagram Story {i} of {len(ig_cards)}: {r.get('id')}")
                     except FacebookError as e:
                         result["ig_story_warning"] = str(e)[:300]
                         log(f"  Instagram Story {i} skipped (everything else is fine): {e}")
         except FacebookError as e:
-            result["ig_error"] = str(e)[:300]
+            result["ig_error"] = str(e)[:400]
             log(f"  INSTAGRAM ERROR (Facebook post is fine): {e}")
+            if e.code in (4, 9, 17, 32, 613):
+                hours = int(cfg.get("instagram", {}).get("pause_hours_after_limit", 24))
+                until = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)
+                state["ig_paused_until"] = until.isoformat(timespec="seconds")
+                log(f"  Instagram says it's over a limit. Pausing Instagram for {hours} hours "
+                    f"(until {until:%Y-%m-%d %H:%M} UTC). Facebook keeps posting.")
     return result
 
 
@@ -757,6 +771,12 @@ def main():
         f"{len(pool)} left in the queue. Posting {count} this run{' (dry run)' if dry_run else ''}.")
 
     ig = None
+    paused = state.get("ig_paused_until")
+    if paused and dt.datetime.fromisoformat(paused) > dt.datetime.now(dt.timezone.utc):
+        log(f"Instagram is paused until {paused} UTC after a limit error; posting to Facebook only.")
+        cfg.setdefault("instagram", {})["enabled"] = False
+    elif paused:
+        state.pop("ig_paused_until", None)
     if cfg.get("instagram", {}).get("enabled", False) and not dry_run:
         try:
             ig = fb.instagram_id()
@@ -793,7 +813,7 @@ def main():
         if not dry_run and len(done) < count:
             time.sleep(int(cfg.get("seconds_between_posts", 60)))
 
-    if not dry_run and (state.get("skipped") or state.get("link_blocked_month")):
+    if not dry_run:
         save_state(state)
     write_kit_index(kit_dir, done)
     log(f"\nDone: {len(done)} {'previewed' if dry_run else 'posted'}, {failures} problem(s).")
