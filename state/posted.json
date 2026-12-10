@@ -458,6 +458,21 @@
         "3703516363145568"
       ],
       "ig_error": "POST 17841462083331734/media_publish failed (HTTP 403): Application request limit reached [code 4]"
+    },
+    {
+      "path": "/2019/01/spaceship-art-by-david-levy.html",
+      "title": "Spaceship art by David Levy",
+      "posted_at": "2026-12-10T08:13:56+00:00",
+      "post_id": "1387062597833291_122105351757571733",
+      "link": true,
+      "story_ids": [
+        "1128653406837601",
+        "1876511290197487",
+        "1709514780882257",
+        "1188460507026017"
+      ],
+      "ig_error": "POST 17841462083331734/media_publish failed (HTTP 403): Application request limit reached [code 4, subcode 2207051] | action is blocked | We restrict certain activity to protect our community. Tell us if you think we made a mistake."
     }
-  ]
+  ],
+  "ig_paused_until": "2026-12-11T08:15:30+00:00"
 }
