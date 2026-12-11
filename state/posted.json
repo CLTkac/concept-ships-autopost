@@ -484,7 +484,21 @@
         "2781129925622090",
         "2648720128974791"
       ]
+    },
+    {
+      "path": "/2018/12/duck-bomber-is-coming-by-david-levy.html",
+      "title": "Duck! A bomber is coming! by David Levy",
+      "posted_at": "2026-12-11T09:41:27+00:00",
+      "post_id": "1387062597833291_122106372339571733",
+      "link": true,
+      "story_ids": [
+        "2235335734084164",
+        "1177578287999980",
+        "1872203940763093",
+        "1010199068351708"
+      ],
+      "ig_error": "POST 17841462083331734/media_publish failed (HTTP 403): Application request limit reached [code 4, subcode 2207051] | action is blocked | We restrict certain activity to protect our community. Tell us if you think we made a mistake."
     }
   ],
-  "ig_paused_until": "2026-12-11T08:15:30+00:00"
+  "ig_paused_until": "2026-12-12T09:42:29+00:00"
 }
