@@ -64,7 +64,17 @@ instagram:
   # Stories through the API got blocked ("Application request limit reached").
   max_story_images: 1
   # If Instagram returns a limit/spam error, skip Instagram for this long.
-  pause_hours_after_limit: 24
+  pause_hours_after_limit: 72
+  # Instagram feed posts per day (Denver time); the other runs post to
+  # Facebook only. Raise slowly once the account is older. 0 = no limit.
+  max_posts_per_day: 1
+  # Instagram works through its own queue: every post that went to Facebook but
+  # not to Instagram, oldest first. The list is kept in
+  # state/not-on-instagram.csv. A post is dropped from the queue (but stays on
+  # the list) after this many failed tries; limit/block errors don't count.
+  give_up_after_attempts: 3
+  # Posts you never want on Instagram (or already posted there by hand):
+  skip_paths: []
   max_images_per_post: 4       # carousel of up to 10
   # Tag the artist (from artists.csv) on the first image and @mention them in
   # the caption. Artists without a handle in artists.csv just aren't tagged.

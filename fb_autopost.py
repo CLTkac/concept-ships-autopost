@@ -570,9 +570,9 @@ class Facebook:
 
 # ---------------------------------------------------------------- main flow
 
-def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
-    """Post one website post to the Facebook feed, Facebook Story and (optionally) Instagram.
-    `ig` is (instagram_id, username) or None."""
+def publish_one(cfg, session, fb, post, dry_run, kit_dir, state):
+    """Post one website post to the Facebook feed and Facebook Story.
+    Instagram has its own queue (see publish_instagram)."""
     max_images = max(1, min(int(cfg.get("max_images_per_post", 4)), 10))
     use_link = link_allowed(cfg, state)
     caption = build_caption(cfg, post, include_link=use_link)
@@ -606,14 +606,6 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
         for i, c in enumerate(cards, 1):
             (kit_dir / f"{slug}_story_{i}.jpg").write_bytes(c)
 
-    ig_on = bool(cfg.get("instagram", {}).get("enabled", False))
-    if ig_on and cfg.get("instagram", {}).get("tag_artists", True):
-        post["ig_tags"] = instagram_tags(post, load_artist_handles())
-    ig_caption = build_caption(cfg, post, include_link=False, platform="instagram") if ig_on else None
-    ig_max = max(1, min(int(cfg.get("instagram", {}).get("max_images_per_post", 4)), 10))
-    ratio = clamp_ratio(*pil_imgs[0].size)
-    ig_jpegs = [ig_fit(im, ratio) for im in pil_imgs[:ig_max]] if ig_on else []
-
     result = {"path": post["path"], "title": post["title"],
               "posted_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
 
@@ -625,11 +617,6 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
         for i, c in enumerate(cards, 1):
             (prev / f"{slug}_story_{i}.jpg").write_bytes(c)
         (prev / f"{slug}_caption.txt").write_text(caption, encoding="utf-8")
-        if ig_on:
-            for i, b in enumerate(ig_jpegs, 1):
-                (prev / f"{slug}_instagram_{i}.jpg").write_bytes(b)
-            (prev / f"{slug}_instagram_caption.txt").write_text(ig_caption, encoding="utf-8")
-            log("Instagram caption:\n" + ig_caption)
         log(f"  dry run: nothing posted. Preview saved in {prev}")
         return result
 
@@ -669,39 +656,112 @@ def publish_one(cfg, session, fb, post, dry_run, kit_dir, state, ig):
                 break
         result["story_ids"] = ids
 
-    # ---- Instagram feed post + Story
-    if ig_on:
-        try:
-            if not ig:
-                raise FacebookError("Instagram is enabled in config.yaml but no account was found")
-            urls = [fb.host_image(b) for b in ig_jpegs]
-            r = fb.ig_publish(ig[0], urls, ig_caption, post.get("ig_tags"))
-            result["ig_post_id"] = r.get("id")
-            tagged = ", ".join("@" + h for h in post.get("ig_tags", [])) or "no artist handle on file"
-            log(f"  Instagram post: {result['ig_post_id']} (tagged: {tagged})")
-            if cfg.get("instagram", {}).get("post_story", True):
-                result["ig_story_ids"] = []
-                gap = int(cfg.get("instagram", {}).get("seconds_between_stories", 15))
-                ig_cards = cards[:max(1, int(cfg.get("instagram", {}).get("max_story_images", 1)))]
-                for i, c in enumerate(ig_cards, 1):
-                    time.sleep(gap)
-                    try:
-                        r = fb.ig_story(ig[0], fb.host_image(c))
-                        result["ig_story_ids"].append(r.get("id"))
-                        log(f"  Instagram Story {i} of {len(ig_cards)}: {r.get('id')}")
-                    except FacebookError as e:
-                        result["ig_story_warning"] = str(e)[:300]
-                        log(f"  Instagram Story {i} skipped (everything else is fine): {e}")
-        except FacebookError as e:
-            result["ig_error"] = str(e)[:400]
-            log(f"  INSTAGRAM ERROR (Facebook post is fine): {e}")
-            if e.code in (4, 9, 17, 32, 613):
-                hours = int(cfg.get("instagram", {}).get("pause_hours_after_limit", 24))
-                until = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)
-                state["ig_paused_until"] = until.isoformat(timespec="seconds")
-                log(f"  Instagram says it's over a limit. Pausing Instagram for {hours} hours "
-                    f"(until {until:%Y-%m-%d %H:%M} UTC). Facebook keeps posting.")
     return result
+
+
+# ---------------------------------------------------------------- Instagram queue
+
+LIMIT_CODES = (4, 9, 17, 32, 613)
+
+
+def ig_queue(cfg, state):
+    """Posts that went to Facebook but not (yet) to Instagram, oldest first."""
+    skip = set(cfg.get("instagram", {}).get("skip_paths") or [])
+    give_up = int(cfg.get("instagram", {}).get("give_up_after_attempts", 3))
+    return [r for r in state.get("posted", [])
+            if not r.get("ig_post_id") and r["path"] not in skip
+            and int(r.get("ig_attempts", 0)) < give_up]
+
+
+def write_ig_backlog(cfg, state, site):
+    """state/not-on-instagram.csv: every Facebook post that isn't on Instagram yet."""
+    skip = set(cfg.get("instagram", {}).get("skip_paths") or [])
+    rows = [r for r in state.get("posted", []) if not r.get("ig_post_id") and r["path"] not in skip]
+    with open(STATE_PATH.parent / "not-on-instagram.csv", "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["on_facebook", "title", "website_post", "instagram_attempts", "last_instagram_error"])
+        for r in rows:
+            w.writerow([(r.get("posted_at") or "")[:10], r["title"], site + r["path"],
+                        r.get("ig_attempts", 0), (r.get("ig_error") or "")[:200]])
+    return len(rows)
+
+
+def publish_instagram(cfg, session, fb, ig, entry, index_by_path, site, state, dry_run):
+    """Post one earlier Facebook post to Instagram (carousel + Story). Updates `entry`.
+    Returns True on success, False on an Instagram error."""
+    icfg = cfg.get("instagram", {})
+    post = index_by_path.get(entry["path"])
+    if not post:
+        entry["ig_error"] = "post no longer on the website"
+        entry["ig_attempts"] = int(entry.get("ig_attempts", 0)) + 99
+        return True
+    full = parse_post(session, site, post)
+    if icfg.get("tag_artists", True):
+        full["ig_tags"] = instagram_tags(full, load_artist_handles())
+    caption = build_caption(cfg, full, include_link=False, platform="instagram")
+    ig_max = max(1, min(int(icfg.get("max_images_per_post", 4)), 10))
+    pil_imgs = []
+    for u in full["images"][:ig_max]:
+        try:
+            pil_imgs.append(fetch_jpeg(session, u)[1])
+        except Exception as e:
+            log(f"  skipped image {u}: {e}")
+    if not pil_imgs:
+        entry["ig_error"] = "no usable images"
+        entry["ig_attempts"] = int(entry.get("ig_attempts", 0)) + 1
+        return False
+    ratio = clamp_ratio(*pil_imgs[0].size)
+    ig_jpegs = [ig_fit(im, ratio) for im in pil_imgs]
+    cards = [story_card(im) for im in pil_imgs[:max(1, int(icfg.get("max_story_images", 1)))]]
+
+    log("\n" + "-" * 70)
+    log(f"Instagram: {full['title']} (on Facebook {(entry.get('posted_at') or '')[:10]})")
+    log(caption)
+    log("-" * 70)
+    if dry_run:
+        prev = OUT_DIR / "preview"
+        prev.mkdir(parents=True, exist_ok=True)
+        slug = entry["path"].strip("/").replace("/", "_").removesuffix(".html")
+        for i, b in enumerate(ig_jpegs, 1):
+            (prev / f"{slug}_instagram_{i}.jpg").write_bytes(b)
+        (prev / f"{slug}_instagram_caption.txt").write_text(caption, encoding="utf-8")
+        log("  dry run: nothing posted to Instagram.")
+        return True
+
+    entry["ig_attempts"] = int(entry.get("ig_attempts", 0)) + 1
+    try:
+        urls = [fb.host_image(b) for b in ig_jpegs]
+        r = fb.ig_publish(ig[0], urls, caption, full.get("ig_tags"))
+        entry["ig_post_id"] = r.get("id")
+        entry["ig_posted_at"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        entry.pop("ig_error", None)
+        tagged = ", ".join("@" + h for h in full.get("ig_tags", [])) or "no artist handle on file"
+        log(f"  Instagram post: {entry['ig_post_id']} (tagged: {tagged})")
+    except FacebookError as e:
+        entry["ig_error"] = str(e)[:400]
+        log(f"  INSTAGRAM ERROR (it stays in the Instagram queue): {e}")
+        if e.code in LIMIT_CODES:
+            entry["ig_attempts"] -= 1  # a block isn't this post's fault
+            hours = int(icfg.get("pause_hours_after_limit", 72))
+            until = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=hours)
+            state["ig_paused_until"] = until.isoformat(timespec="seconds")
+            log(f"  Instagram says it's over a limit. Pausing Instagram for {hours} hours "
+                f"(until {until:%Y-%m-%d %H:%M} UTC). Facebook keeps posting.")
+        return False
+
+    if icfg.get("post_story", True):
+        entry["ig_story_ids"] = []
+        gap = int(icfg.get("seconds_between_stories", 15))
+        for i, c in enumerate(cards, 1):
+            time.sleep(gap)
+            try:
+                rr = fb.ig_story(ig[0], fb.host_image(c))
+                entry["ig_story_ids"].append(rr.get("id"))
+                log(f"  Instagram Story {i} of {len(cards)}: {rr.get('id')}")
+            except FacebookError as e:
+                entry["ig_story_warning"] = str(e)[:300]
+                log(f"  Instagram Story {i} skipped (the post itself is fine): {e}")
+    return True
 
 
 def write_kit_index(kit_dir, done_today):
@@ -716,6 +776,49 @@ def write_kit_index(kit_dir, done_today):
                   f"- Link sticker URL: https://www.conceptships.org{r['path']}", ""]
     with open(kit_dir / "README.md", "a", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
+
+
+def run_instagram_step(cfg, session, fb, index, site, state, dry_run):
+    """One Instagram post per run at most, from the Instagram queue. Returns True on a problem."""
+    icfg = cfg.get("instagram", {})
+    if not icfg.get("enabled", False):
+        return False
+    now = dt.datetime.now(dt.timezone.utc)
+    paused = state.get("ig_paused_until")
+    if paused and dt.datetime.fromisoformat(paused) > now:
+        log(f"Instagram is paused until {paused} UTC after a limit error.")
+        return False
+    state.pop("ig_paused_until", None)
+    cap = int(icfg.get("max_posts_per_day", 0) or 0)
+    if cap:
+        tz = local_now(cfg).tzinfo
+        today = local_now(cfg).date()
+        n = sum(1 for r in state.get("posted", []) if r.get("ig_post_id")
+                and (r.get("ig_posted_at") or r.get("posted_at"))
+                and dt.datetime.fromisoformat(r.get("ig_posted_at") or r["posted_at"]).astimezone(tz).date() == today)
+        if n >= cap:
+            log(f"Instagram already has {n} post(s) today (limit {cap}).")
+            return False
+    queue = ig_queue(cfg, state)
+    if not queue:
+        log("Instagram queue is empty.")
+        return False
+    ig = None
+    if not dry_run:
+        try:
+            ig = fb.instagram_id()
+        except FacebookError as e:
+            log(f"INSTAGRAM ERROR: {e}")
+            return True
+    by_path = {p["path"]: p for p in index}
+    try:
+        ok = publish_instagram(cfg, session, fb, ig, queue[0], by_path, site, state, dry_run)
+    except Exception as e:
+        queue[0]["ig_error"] = str(e)[:400]
+        queue[0]["ig_attempts"] = int(queue[0].get("ig_attempts", 0)) + 1
+        log(f"INSTAGRAM ERROR on '{queue[0]['title']}': {e}")
+        ok = False
+    return not ok
 
 
 def main():
@@ -770,20 +873,6 @@ def main():
     log(f"{len(index)} posts on the site, {len(state['posted'])} already posted, "
         f"{len(pool)} left in the queue. Posting {count} this run{' (dry run)' if dry_run else ''}.")
 
-    ig = None
-    paused = state.get("ig_paused_until")
-    if paused and dt.datetime.fromisoformat(paused) > dt.datetime.now(dt.timezone.utc):
-        log(f"Instagram is paused until {paused} UTC after a limit error; posting to Facebook only.")
-        cfg.setdefault("instagram", {})["enabled"] = False
-    elif paused:
-        state.pop("ig_paused_until", None)
-    if cfg.get("instagram", {}).get("enabled", False) and not dry_run:
-        try:
-            ig = fb.instagram_id()
-            log(f"Instagram: posting to @{ig[1]}")
-        except FacebookError as e:
-            log(f"INSTAGRAM ERROR: {e}. Facebook posting continues.")
-
     kit_dir = OUT_DIR / "story-kit"
     done, failures, fb_error = [], 0, False
     for post in pool:
@@ -795,7 +884,7 @@ def main():
                 log(f"skip (no images): {post['title']}")
                 state.setdefault("skipped", []).append({"path": post["path"], "reason": "no images"})
                 continue
-            r = publish_one(cfg, session, fb, full, dry_run, kit_dir, state, ig)
+            r = publish_one(cfg, session, fb, full, dry_run, kit_dir, state)
             done.append(r)
             if not dry_run:
                 state["posted"].append(r)
@@ -816,10 +905,14 @@ def main():
     if not dry_run:
         save_state(state)
     write_kit_index(kit_dir, done)
-    log(f"\nDone: {len(done)} {'previewed' if dry_run else 'posted'}, {failures} problem(s).")
-    ig_problem = any("ig_error" in r for r in done)
-    if ig_problem:
-        log("Instagram had a problem on at least one post (see INSTAGRAM ERROR above).")
+    log(f"\nFacebook: {len(done)} {'previewed' if dry_run else 'posted'}, {failures} problem(s).")
+
+    ig_problem = run_instagram_step(cfg, session, fb, index, site, state, dry_run)
+    if not dry_run:
+        save_state(state)
+        n = write_ig_backlog(cfg, state, site)
+        log(f"Instagram backlog: {n} Facebook post(s) not on Instagram yet "
+            f"(list: state/not-on-instagram.csv).")
     # A failed run makes GitHub email the repo owner.
     return 1 if (fb_error or ig_problem or (failures and not done)) else 0
 
