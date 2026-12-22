@@ -787,7 +787,18 @@
       "story_ids": [
         "2041295526828621"
       ]
+    },
+    {
+      "path": "/2018/02/manchu-monday.html",
+      "title": "MANCHU Monday",
+      "posted_at": "2026-12-22T01:19:36+00:00",
+      "post_id": "1387062597833291_122112536505571733",
+      "link": true,
+      "story_ids": [
+        "1682182237255033"
+      ],
+      "ig_error": "POST 17841462083331734/media_publish failed (HTTP 403): Application request limit reached [code 4, subcode 2207051] | action is blocked | We restrict certain activity to protect our community. Tell us if you think we made a mistake."
     }
   ],
-  "ig_paused_until": "2026-12-21T19:14:40+00:00"
+  "ig_paused_until": "2026-12-23T01:20:01+00:00"
 }
