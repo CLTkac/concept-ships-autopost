@@ -58,7 +58,7 @@ story_kit: false
 # Turn on after the Instagram professional account is connected to the
 # Facebook Page and the token has the Instagram permissions (see SETUP.md).
 instagram:
-  enabled: true
+  enabled: false
   post_story: true
   # Instagram Stories per post. Kept low: a brand-new account publishing many
   # Stories through the API got blocked ("Application request limit reached").
